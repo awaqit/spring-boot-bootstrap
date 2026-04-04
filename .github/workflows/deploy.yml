@@ -1,0 +1,59 @@
+name: Deploy to Cloud Run
+
+on:
+  workflow_run:
+    workflows: ["Publish Image (GCP Artifact Registry)"]
+    branches: [ "main" ]
+    types: [ completed ]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+
+    env:
+      GAR_LOCATION: me-central2
+      GAR_REPOSITORY: alphapay
+      IMAGE_NAME: alphapay-bootstrap
+      GCP_PROJECT_ID: alphapay-dev-001
+      CLOUD_RUN_SERVICE: alphapay-bootstrap
+      CLOUD_RUN_REGION: me-central2
+      CLOUD_SQL_INSTANCE: alphapay-dev-001:me-central2:alphapay-db
+
+    steps:
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1004692383561/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-actions@alphapay-dev-001.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy ${{ env.CLOUD_RUN_SERVICE }} \
+            --image=${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ github.event.workflow_run.head_sha }} \
+            --region=${{ env.CLOUD_RUN_REGION }} \
+            --platform=managed \
+            --service-account=cloudrun-runtime@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com \
+            --add-cloudsql-instances=${{ env.CLOUD_SQL_INSTANCE }} \
+            --set-env-vars=SPRING_PROFILES_ACTIVE=cloudrun,JWT_ISSUER_URI=${{ vars.JWT_ISSUER_URI }} \
+            --min-instances=0 \
+            --max-instances=3 \
+            --memory=512Mi \
+            --cpu=1 \
+            --port=8080 \
+            --timeout=60s \
+            --concurrency=80 \
+            --no-allow-unauthenticated
+
+      - name: Show service URL
+        run: |
+          gcloud run services describe ${{ env.CLOUD_RUN_SERVICE }} \
+            --region=${{ env.CLOUD_RUN_REGION }} \
+            --format="value(status.url)"
