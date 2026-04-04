@@ -1,0 +1,170 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.4.2'
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'com.google.cloud.tools.jib' version '3.4.5'
+    id 'jacoco'
+    id 'org.owasp.dependencycheck' version '10.0.4'
+}
+
+group = 'org.example'
+version = '0.0.1-SNAPSHOT'
+description = 'alphapay-bootstrap'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+configurations {
+    compileOnly {
+        extendsFrom annotationProcessor
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'net.logstash.logback:logstash-logback-encoder:7.4'
+    annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
+
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    runtimeOnly 'org.postgresql:postgresql'
+    implementation 'com.google.cloud.sql:postgres-socket-factory:1.22.0'
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+
+    implementation platform('com.google.cloud:spring-cloud-gcp-dependencies:5.10.0')
+    implementation 'com.google.cloud:spring-cloud-gcp-starter-secretmanager'
+    implementation 'com.google.cloud:spring-cloud-gcp-starter-trace'
+    implementation 'io.micrometer:micrometer-tracing-bridge-brave'
+    implementation 'io.zipkin.reporter2:zipkin-reporter-brave'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.2'
+
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.springframework.security:spring-security-test'
+
+    // BDD — Cucumber
+    testImplementation platform('io.cucumber:cucumber-bom:7.22.2')
+    testImplementation 'io.cucumber:cucumber-java'
+    testImplementation 'io.cucumber:cucumber-spring'
+    testImplementation 'io.cucumber:cucumber-junit-platform-engine'
+    testImplementation 'org.junit.platform:junit-platform-suite'
+
+    // Testcontainers (BOM first)
+    testImplementation platform("org.testcontainers:testcontainers-bom:1.21.4")
+    testImplementation "org.testcontainers:junit-jupiter"
+    testImplementation "org.testcontainers:postgresql"
+
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+def dockerEnv = { task ->
+    task.systemProperty "spring.profiles.active", "test"
+    def isMac = System.getProperty("os.name").toLowerCase().contains("mac")
+    def colimaSock = "${System.getProperty('user.home')}/.colima/default/docker.sock"
+    if (isMac && file(colimaSock).exists()) {
+        task.environment "DOCKER_HOST", "unix://${colimaSock}"
+        task.environment "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock"
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform {
+        excludeEngines 'cucumber'          // Cucumber runs in cucumberTest only
+    }
+    dockerEnv(it)
+    finalizedBy tasks.jacocoTestReport
+}
+
+tasks.register('cucumberTest', Test) {
+    description = 'Runs Cucumber BDD acceptance tests (requires Docker)'
+    group = 'verification'
+    useJUnitPlatform {
+        includeEngines 'cucumber'
+    }
+    dockerEnv(it)
+    finalizedBy tasks.jacocoTestReport
+}
+
+tasks.named('check') {
+    dependsOn tasks.cucumberTest
+}
+
+jib {
+    from {
+        image = "eclipse-temurin:21-jre"
+    }
+    to {
+        // CI can set JIB_IMAGE later; locally defaults to a simple name
+        image = System.getenv("JIB_IMAGE") ?: "alphapay-bootstrap"
+    }
+    container {
+        ports = ["8080"]
+        jvmFlags = [
+            "-Djava.security.egd=file:/dev/./urandom",
+            "-XX:MaxRAMPercentage=75.0"
+        ]
+        creationTime = "USE_CURRENT_TIMESTAMP"
+    }
+}
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+tasks.jacocoTestReport {
+    dependsOn tasks.test
+    reports {
+        xml.required = true
+        html.required = true
+        csv.required = false
+    }
+}
+
+tasks.jacocoTestCoverageVerification {
+    dependsOn tasks.test
+    violationRules {
+        rule {
+            limit {
+                // Starter gate; raise gradually (0.40 → 0.60)
+                minimum = 0.30
+            }
+        }
+    }
+}
+
+dependencyCheck {
+    nvd {
+        apiKey = (project.findProperty("nvdApiKey") ?: System.getenv("NVD_API_KEY"))?.toString()
+    }
+
+    // report-only baseline (won’t fail build)
+    failBuildOnCVSS = 11.0
+
+    formats = ["HTML", "JSON"]
+    outputDirectory = "${buildDir}/reports/dependency-check"
+
+    analyzers {
+        // reduce noise + resource use
+        assemblyEnabled = false
+    }
+}
+
+// Make 'check' enforce coverage gate + dependency check
+tasks.named('check') {
+    dependsOn tasks.jacocoTestCoverageVerification
+//    dependsOn tasks.dependencyCheckAnalyze
+}
