@@ -1,0 +1,12 @@
+.git
+.github
+.idea
+.vscode
+.gradle
+build
+out
+*.iml
+*.log
+.env
+.env.*
+docker-data

@@ -1,0 +1,30 @@
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI}
+  datasource:
+    url: jdbc:postgresql:///demo?cloudSqlInstance=alphapay-dev-001:me-central2:alphapay-db&socketFactory=com.google.cloud.sql.postgres.SocketFactory&ipTypes=PUBLIC
+    username: ${sm://alphapay-db-user}
+    password: ${sm://alphapay-db-pass}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  cloud:
+    gcp:
+      trace:
+        enabled: true
+        project-id: alphapay-dev-001
+
+management:
+  tracing:
+    sampling:
+      probability: 0.1
