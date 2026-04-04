@@ -1,0 +1,20 @@
+spring:
+  cloud:
+    gcp:
+      sql:
+        enabled: false        # Cloud SQL must be off — tests use Testcontainers, not Cloud SQL
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  tracing:
+    enabled: false
+
+logging:
+  level:
+    org.flywaydb: INFO
+    org.testcontainers: INFO
