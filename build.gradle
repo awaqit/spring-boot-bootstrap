@@ -57,7 +57,7 @@ dependencies {
     testImplementation 'org.springframework.security:spring-security-test'
 
     // BDD — Cucumber
-    testImplementation platform('io.cucumber:cucumber-bom:7.22.2')
+    testImplementation platform('io.cucumber:cucumber-bom:7.34.4')
     testImplementation 'io.cucumber:cucumber-java'
     testImplementation 'io.cucumber:cucumber-spring'
     testImplementation 'io.cucumber:cucumber-junit-platform-engine'
